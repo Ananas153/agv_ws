@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<robot name="simple_AGV"
+    xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <!-- Include all components -->
+    <xacro:include filename="$(find agv_description)/urdf/chassis.urdf.xacro"/>
+    <xacro:include filename="$(find agv_description)/urdf/camera.urdf.xacro"/>
+    <xacro:include filename="$(find agv_description)/urdf/bfd1000_sensor.urdf.xacro"/>
+
+    <!-- Assemble chassis (base + wheels + diff drive) -->
+    <xacro:chassis/>
+
+    <!-- Attach downward camera to base_link 
+    <xacro:camera parent="base_link" x="0.205" y="0.0" z="0.05"/>-->
+
+    <!-- Attach BFD-1000 sensor to base_link -->
+    <!-- Position: front-center, underneath the chassis -->
+    <xacro:bfd1000 parent="base_link" x="0.205" y="0.0" z="0.05"/>
+
+</robot>

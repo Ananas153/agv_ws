@@ -1,0 +1,265 @@
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Bool, String
+from std_srvs.srv import Trigger
+from enum import Enum
+
+# ════════════════════════════════════════════════════════════════
+# Mission States
+# ════════════════════════════════════════════════════════════════
+
+
+class MissionState(Enum):
+    IDLE = "IDLE"
+    RUNNING = "RUNNING"
+    PAUSED_OBSTACLE = "PAUSED_OBSTACLE"
+    STOPPED_LINE_LOST = "STOPPED_LINE_LOST"
+
+
+# ════════════════════════════════════════════════════════════════
+# Mission Manager — IR Array Version
+#
+# Responsibilities:
+#   - Accept start/stop commands via ROS 2 services
+#   - Monitor line detection from IR array
+#   - Monitor obstacle detection from front sensor
+#   - Manage mission state transitions
+#   - Publish mission running flag to controller
+#
+# State machine:
+#   IDLE
+#     → RUNNING             : user calls /start_mission
+#
+#   RUNNING
+#     → PAUSED_OBSTACLE     : obstacle detected
+#     → STOPPED_LINE_LOST   : line lost for too long
+#
+#   PAUSED_OBSTACLE
+#     → RUNNING             : obstacle gone for N frames
+#
+#   STOPPED_LINE_LOST
+#     → RUNNING             : user calls /start_mission again
+# ════════════════════════════════════════════════════════════════
+
+
+class MissionManagerIrArray(Node):
+
+    # ────────────────────────────────────────────────────────────
+    # Initialization
+    # ────────────────────────────────────────────────────────────
+
+    def __init__(self):
+        super().__init__("mission_manager_ir_array")
+
+        self._init_state()
+        self._init_parameters()
+        self._init_services()
+        self._init_subscriptions()
+        self._init_publishers()
+        self._init_timer()
+
+        self.get_logger().info(
+            "MissionManagerIrArray ready — call /start_mission to begin"
+        )
+
+    def _init_state(self):
+        self.state = MissionState.IDLE
+        self.line_detected = False
+        self.obstacle_detected = False
+
+        self.line_lost_count = 0
+        self.obstacle_clear_count = 0
+
+    def _init_parameters(self):
+        self.declare_parameter("line_lost_limit", 60)
+        self.declare_parameter("obstacle_resume_delay", 10)
+
+    def _init_services(self):
+        self.create_service(Trigger, "/start_mission", self.handle_start)
+        self.create_service(Trigger, "/stop_mission", self.handle_stop)
+
+    def _init_subscriptions(self):
+        self.create_subscription(Bool, "/line_detected", self.on_line_detected, 10)
+        self.create_subscription(
+            Bool, "/obstacle_detected", self.on_obstacle_detected, 10
+        )
+
+    def _init_publishers(self):
+        self.pub_running = self.create_publisher(Bool, "/mission_running", 10)
+        self.pub_state = self.create_publisher(String, "/mission_state", 10)
+
+    def _init_timer(self):
+        self.create_timer(0.1, self.update)
+
+    # ────────────────────────────────────────────────────────────
+    # Service Handlers
+    # ────────────────────────────────────────────────────────────
+
+    def handle_start(self, request, response):
+        self.state = MissionState.RUNNING
+        self._reset_counters()
+        self.get_logger().info("Mission STARTED")
+        response.success = True
+        response.message = "Mission started"
+        return response
+
+    def handle_stop(self, request, response):
+        self.state = MissionState.IDLE
+        self._reset_counters()
+        self.get_logger().info("Mission STOPPED by user")
+        response.success = True
+        response.message = "Mission stopped"
+        return response
+
+    # ────────────────────────────────────────────────────────────
+    # Sensor Callbacks
+    # ────────────────────────────────────────────────────────────
+
+    def on_line_detected(self, msg):
+        self.line_detected = bool(msg.data)
+
+    def on_obstacle_detected(self, msg):
+        self.obstacle_detected = bool(msg.data)
+
+    # ────────────────────────────────────────────────────────────
+    # Main Update Loop (10 Hz)
+    # ────────────────────────────────────────────────────────────
+
+    def update(self):
+        if self.state == MissionState.IDLE:
+            self._state_idle()
+
+        elif self.state == MissionState.RUNNING:
+            self._state_running()
+
+        elif self.state == MissionState.PAUSED_OBSTACLE:
+            self._state_paused_obstacle()
+
+        elif self.state == MissionState.STOPPED_LINE_LOST:
+            self._state_stopped_line_lost()
+
+        self._publish()
+
+    # ────────────────────────────────────────────────────────────
+    # State Handlers
+    # ────────────────────────────────────────────────────────────
+
+    def _state_idle(self):
+        """
+        Robot is idle. Waiting for /start_mission.
+        Nothing happens automatically here.
+        """
+        self._reset_counters()
+
+    def _state_running(self):
+        """
+        Robot is following the line normally.
+
+        Checks in priority order:
+          1. Obstacle → pause immediately
+          2. Line lost too long → stop mission
+        """
+        line_lost_limit = self.get_parameter("line_lost_limit").value
+
+        if self.obstacle_detected:
+            self._transition_to_paused_obstacle()
+            return
+
+        if self.line_detected:
+            self.line_lost_count = 0
+        else:
+            self.line_lost_count += 1
+            self.get_logger().warn(
+                f"Line not detected [{self.line_lost_count}/{line_lost_limit}]"
+            )
+            if self.line_lost_count >= line_lost_limit:
+                self._transition_to_stopped_line_lost()
+
+    def _state_paused_obstacle(self):
+        """
+        Robot is paused because an obstacle was detected.
+
+        Waits for obstacle to be gone for N consecutive
+        frames before resuming, to avoid flickering resume.
+
+        Line-loss logic is frozen here on purpose:
+        the obstacle may be blocking the IR sensors view.
+        """
+        obstacle_resume_delay = self.get_parameter("obstacle_resume_delay").value
+
+        if self.obstacle_detected:
+            self.obstacle_clear_count = 0
+        else:
+            self.obstacle_clear_count += 1
+            self.get_logger().info(
+                f"Obstacle clearing [{self.obstacle_clear_count}/{obstacle_resume_delay}]"
+            )
+            if self.obstacle_clear_count >= obstacle_resume_delay:
+                self._transition_to_running()
+
+    def _state_stopped_line_lost(self):
+        """
+        Mission stopped due to line loss.
+        Robot stays here until user calls /start_mission.
+        No automatic recovery from this state.
+        """
+        pass
+
+    # ────────────────────────────────────────────────────────────
+    # State Transitions
+    # ────────────────────────────────────────────────────────────
+
+    def _transition_to_running(self):
+        self.state = MissionState.RUNNING
+        self._reset_counters()
+        self.get_logger().info("Mission RUNNING")
+
+    def _transition_to_paused_obstacle(self):
+        self.state = MissionState.PAUSED_OBSTACLE
+        self._reset_counters()
+        self.get_logger().warn("Obstacle detected — mission PAUSED")
+
+    def _transition_to_stopped_line_lost(self):
+        self.state = MissionState.STOPPED_LINE_LOST
+        self._reset_counters()
+        self.get_logger().error(
+            "Line lost too long — mission STOPPED. " "Call /start_mission to restart."
+        )
+
+    # ────────────────────────────────────────────────────────────
+    # Publishing
+    # ────────────────────────────────────────────────────────────
+
+    def _publish(self):
+        running_msg = Bool()
+        running_msg.data = self.state == MissionState.RUNNING
+        self.pub_running.publish(running_msg)
+
+        state_msg = String()
+        state_msg.data = self.state.value
+        self.pub_state.publish(state_msg)
+
+    # ────────────────────────────────────────────────────────────
+    # Helpers
+    # ────────────────────────────────────────────────────────────
+
+    def _reset_counters(self):
+        self.line_lost_count = 0
+        self.obstacle_clear_count = 0
+
+
+# ════════════════════════════════════════════════════════════════
+# Entry Point
+# ════════════════════════════════════════════════════════════════
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = MissionManagerIrArray()
+    rclpy.spin(node)
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

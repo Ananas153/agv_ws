@@ -1,0 +1,378 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <!--
+        BFD-1000 5-channel digital line sensor approximation.
+        Each channel is modeled as a tiny downward camera, then thresholded
+        in software to produce digital outputs.
+        -->
+    <xacro:macro name="bfd1000" params="parent x y z">
+
+        <!-- ═══════════════════════════════════════
+         SENSOR HOUSING (the PCB board)
+    ═══════════════════════════════════════ -->
+        <link name="bfd1000_link">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.056 0.129 0.011"/>
+                </geometry>
+                <material name="dark_grey">
+                    <color rgba="0.2 0.2 0.2 1.0"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.056 0.129 0.011"/>
+                </geometry>
+            </collision>
+            <inertial>
+                <mass value="0.05"/>
+                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+            </inertial>
+        </link>
+
+        <!-- Joint attaching sensor housing to robot -->
+        <joint name="bfd1000_joint" type="fixed">
+            <parent link="${parent}"/>
+            <child link="bfd1000_link"/>
+            <origin xyz="${x} ${y} ${z}" rpy="0 0 0"/>
+        </joint>
+
+        <!-- ═══════════════════════════════════════
+         FRONT OBSTACLE SENSOR (IR distance approximation)
+         Distance detection range: 0.00m to 0.05m
+    ═══════════════════════════════════════ -->
+        <link name="front_obstacle_ir">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.008 0.008 0.006"/>
+                </geometry>
+                <material name="obstacle_ir">
+                    <color rgba="0.1 0.1 0.1 1.0"/>
+                </material>
+            </visual>
+            <inertial>
+                <mass value="0.001"/>
+                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+            </inertial>
+        </link>
+
+        <joint name="front_obstacle_ir_joint" type="fixed">
+            <parent link="bfd1000_link"/>
+            <child link="front_obstacle_ir"/>
+            <origin xyz="0.032 0.0 0.0" rpy="0 0 0"/>
+        </joint>
+
+        <gazebo reference="front_obstacle_ir">
+            <material>Gazebo/Black</material>
+            <sensor type="ray" name="front_obstacle_ir_ray">
+                <update_rate>20.0</update_rate>
+                <visualize>true</visualize>
+                <always_on>true</always_on>
+                <ray>
+                    <scan>
+                        <horizontal>
+                            <samples>1</samples>
+                            <resolution>1</resolution>
+                            <min_angle>0.0</min_angle>
+                            <max_angle>0.0</max_angle>
+                        </horizontal>
+                        <vertical>
+                            <samples>1</samples>
+                            <resolution>1</resolution>
+                            <min_angle>0.0</min_angle>
+                            <max_angle>0.0</max_angle>
+                        </vertical>
+                    </scan>
+                    <range>
+                        <min>0.0</min>
+                        <max>0.05</max>
+                        <resolution>0.001</resolution>
+                    </range>
+                    <noise>
+                        <type>gaussian</type>
+                        <mean>0.0</mean>
+                        <stddev>0.001</stddev>
+                    </noise>
+                </ray>
+                <plugin name="front_obstacle_ir_plugin" filename="libgazebo_ros_ray_sensor.so">
+                    <ros>
+                        <namespace>/</namespace>
+                        <remapping>~/out:=bfd1000/front_obstacle_scan</remapping>
+                    </ros>
+                    <output_type>sensor_msgs/LaserScan</output_type>
+                    <frame_name>front_obstacle_ir</frame_name>
+                </plugin>
+            </sensor>
+        </gazebo>
+
+        <!-- ═══════════════════════════════════════
+         IR SENSOR 1 — far left
+    ═══════════════════════════════════════ -->
+        <link name="ir_sensor_1">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.005 0.003 0.005"/>
+                </geometry>
+                <material name="ir_emitter">
+                    <color rgba="0.9 0.1 0.1 1.0"/>
+                </material>
+            </visual>
+            <inertial>
+                <mass value="0.001"/>
+                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+            </inertial>
+        </link>
+
+        <gazebo reference="ir_sensor_1">
+            <material>Gazebo/Red</material>
+            <sensor type="camera" name="ir_sensor_1_cam">
+                <update_rate>40.0</update_rate>
+                <camera name="ir_sensor_1_cam">
+                    <horizontal_fov>0.12</horizontal_fov>
+                    <image>
+                        <width>24</width>
+                        <height>24</height>
+                        <format>R8G8B8</format>
+                    </image>
+                    <clip>
+                        <near>0.005</near>
+                        <far>0.04</far>
+                    </clip>
+                </camera>
+                <plugin name="ir_sensor_1_camera_plugin" filename="libgazebo_ros_camera.so">
+                    <ros>
+                        <namespace>/</namespace>
+                        <remapping>image_raw:=ir_sensor_1/image_raw</remapping>
+                        <remapping>camera_info:=ir_sensor_1/camera_info</remapping>
+                    </ros>
+                    <camera_name>ir_sensor_1</camera_name>
+                    <frame_name>ir_sensor_1</frame_name>
+                </plugin>
+            </sensor>
+        </gazebo>
+
+        <joint name="ir_sensor_1_joint" type="fixed">
+            <parent link="bfd1000_link"/>
+            <child link="ir_sensor_1"/>
+            <origin xyz="0 0.045 -0.007" rpy="0 -1.5708 0"/>
+        </joint>
+
+        <!-- ═══════════════════════════════════════
+         IR SENSOR 2 — left
+    ═══════════════════════════════════════ -->
+        <link name="ir_sensor_2">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.005 0.003 0.005"/>
+                </geometry>
+                <material name="ir_emitter">
+                    <color rgba="0.9 0.1 0.1 1.0"/>
+                </material>
+            </visual>
+            <inertial>
+                <mass value="0.001"/>
+                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+            </inertial>
+        </link>
+
+        <gazebo reference="ir_sensor_2">
+            <material>Gazebo/Red</material>
+            <sensor type="camera" name="ir_sensor_2_cam">
+                <update_rate>40.0</update_rate>
+                <camera name="ir_sensor_2_cam">
+                    <horizontal_fov>0.12</horizontal_fov>
+                    <image>
+                        <width>24</width>
+                        <height>24</height>
+                        <format>R8G8B8</format>
+                    </image>
+                    <clip>
+                        <near>0.005</near>
+                        <far>0.04</far>
+                    </clip>
+                </camera>
+                <plugin name="ir_sensor_2_camera_plugin" filename="libgazebo_ros_camera.so">
+                    <ros>
+                        <namespace>/</namespace>
+                        <remapping>image_raw:=ir_sensor_2/image_raw</remapping>
+                        <remapping>camera_info:=ir_sensor_2/camera_info</remapping>
+                    </ros>
+                    <camera_name>ir_sensor_2</camera_name>
+                    <frame_name>ir_sensor_2</frame_name>
+                </plugin>
+            </sensor>
+        </gazebo>
+
+        <joint name="ir_sensor_2_joint" type="fixed">
+            <parent link="bfd1000_link"/>
+            <child link="ir_sensor_2"/>
+            <origin xyz="0 0.015 -0.007" rpy="0 -1.5708 0"/>
+        </joint>
+
+        <!-- ═══════════════════════════════════════
+         IR SENSOR 3 — center
+    ═══════════════════════════════════════ -->
+        <link name="ir_sensor_3">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.005 0.003 0.005"/>
+                </geometry>
+                <material name="ir_emitter">
+                    <color rgba="0.9 0.1 0.1 1.0"/>
+                </material>
+            </visual>
+            <inertial>
+                <mass value="0.001"/>
+                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+            </inertial>
+        </link>
+
+        <gazebo reference="ir_sensor_3">
+            <material>Gazebo/Red</material>
+            <sensor type="camera" name="ir_sensor_3_cam">
+                <update_rate>40.0</update_rate>
+                <camera name="ir_sensor_3_cam">
+                    <horizontal_fov>0.12</horizontal_fov>
+                    <image>
+                        <width>24</width>
+                        <height>24</height>
+                        <format>R8G8B8</format>
+                    </image>
+                    <clip>
+                        <near>0.005</near>
+                        <far>0.04</far>
+                    </clip>
+                </camera>
+                <plugin name="ir_sensor_3_camera_plugin" filename="libgazebo_ros_camera.so">
+                    <ros>
+                        <namespace>/</namespace>
+                        <remapping>image_raw:=ir_sensor_3/image_raw</remapping>
+                        <remapping>camera_info:=ir_sensor_3/camera_info</remapping>
+                    </ros>
+                    <camera_name>ir_sensor_3</camera_name>
+                    <frame_name>ir_sensor_3</frame_name>
+                </plugin>
+            </sensor>
+        </gazebo>
+
+        <joint name="ir_sensor_3_joint" type="fixed">
+            <parent link="bfd1000_link"/>
+            <child link="ir_sensor_3"/>
+            <origin xyz="0.01 0.0 -0.007" rpy="0 -1.5708 0"/>
+        </joint>
+
+        <!-- ═══════════════════════════════════════
+         IR SENSOR 4 — right
+    ═══════════════════════════════════════ -->
+        <link name="ir_sensor_4">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.005 0.003 0.005"/>
+                </geometry>
+                <material name="ir_emitter">
+                    <color rgba="0.9 0.1 0.1 1.0"/>
+                </material>
+            </visual>
+            <inertial>
+                <mass value="0.001"/>
+                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+            </inertial>
+        </link>
+
+        <gazebo reference="ir_sensor_4">
+            <material>Gazebo/Red</material>
+            <sensor type="camera" name="ir_sensor_4_cam">
+                <update_rate>40.0</update_rate>
+                <camera name="ir_sensor_4_cam">
+                    <horizontal_fov>0.12</horizontal_fov>
+                    <image>
+                        <width>24</width>
+                        <height>24</height>
+                        <format>R8G8B8</format>
+                    </image>
+                    <clip>
+                        <near>0.005</near>
+                        <far>0.04</far>
+                    </clip>
+                </camera>
+                <plugin name="ir_sensor_4_camera_plugin" filename="libgazebo_ros_camera.so">
+                    <ros>
+                        <namespace>/</namespace>
+                        <remapping>image_raw:=ir_sensor_4/image_raw</remapping>
+                        <remapping>camera_info:=ir_sensor_4/camera_info</remapping>
+                    </ros>
+                    <camera_name>ir_sensor_4</camera_name>
+                    <frame_name>ir_sensor_4</frame_name>
+                </plugin>
+            </sensor>
+        </gazebo>
+
+        <joint name="ir_sensor_4_joint" type="fixed">
+            <parent link="bfd1000_link"/>
+            <child link="ir_sensor_4"/>
+            <origin xyz="0 -0.015 -0.007" rpy="0 -1.5708 0"/>
+        </joint>
+
+        <!-- ═══════════════════════════════════════
+         IR SENSOR 5 — far right
+    ═══════════════════════════════════════ -->
+        <link name="ir_sensor_5">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.005 0.003 0.005"/>
+                </geometry>
+                <material name="ir_emitter">
+                    <color rgba="0.9 0.1 0.1 1.0"/>
+                </material>
+            </visual>
+            <inertial>
+                <mass value="0.001"/>
+                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+            </inertial>
+        </link>
+
+        <gazebo reference="ir_sensor_5">
+            <material>Gazebo/Red</material>
+            <sensor type="camera" name="ir_sensor_5_cam">
+                <update_rate>40.0</update_rate>
+                <camera name="ir_sensor_5_cam">
+                    <horizontal_fov>0.12</horizontal_fov>
+                    <image>
+                        <width>24</width>
+                        <height>24</height>
+                        <format>R8G8B8</format>
+                    </image>
+                    <clip>
+                        <near>0.005</near>
+                        <far>0.04</far>
+                    </clip>
+                </camera>
+                <plugin name="ir_sensor_5_camera_plugin" filename="libgazebo_ros_camera.so">
+                    <ros>
+                        <namespace>/</namespace>
+                        <remapping>image_raw:=ir_sensor_5/image_raw</remapping>
+                        <remapping>camera_info:=ir_sensor_5/camera_info</remapping>
+                    </ros>
+                    <camera_name>ir_sensor_5</camera_name>
+                    <frame_name>ir_sensor_5</frame_name>
+                </plugin>
+            </sensor>
+        </gazebo>
+
+        <joint name="ir_sensor_5_joint" type="fixed">
+            <parent link="bfd1000_link"/>
+            <child link="ir_sensor_5"/>
+            <origin xyz="0 -0.045 -0.007" rpy="0 -1.5708 0"/>
+        </joint>
+
+    </xacro:macro>
+</robot>
