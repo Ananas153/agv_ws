@@ -9,7 +9,6 @@ import math
 
 
 class LineDetectorIrArray(Node):
-
     def __init__(self):
         super().__init__("line_detector_ir_array")
 

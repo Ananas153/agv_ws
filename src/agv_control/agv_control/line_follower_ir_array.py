@@ -5,7 +5,6 @@ from geometry_msgs.msg import Twist
 
 
 class LineFollowerIrArray(Node):
-
     def __init__(self):
         super().__init__("line_follower_ir_array")
 
@@ -15,9 +14,12 @@ class LineFollowerIrArray(Node):
         self.bits = [0, 0, 0, 0, 0]
 
         self.declare_parameter("linear_speed", 0.10)
-        self.declare_parameter("kp", 2.2)
-        self.declare_parameter("kd", 0.8)
-        self.declare_parameter("max_angular", 3.0)
+        self.declare_parameter("search_speed", 0.04)
+        #kp = proportional gain
+        #kd = derivative gain
+        self.declare_parameter("kp", 1.7) #“How hard should I steer because I am off the line right now?”
+        self.declare_parameter("kd", 0.8) #“How hard should I react because the error is changing too fast?”
+        self.declare_parameter("max_angular", 2.5)
         self.declare_parameter("stop_on_obstacle", True)
 
         self.prev_error = 0.0
@@ -39,18 +41,10 @@ class LineFollowerIrArray(Node):
             "11111": 0.00,
         }
 
-        self.sub_array = self.create_subscription(
-            UInt8MultiArray, "/ir_array", self.array_callback, 10
-        )
-        self.sub_detected = self.create_subscription(
-            Bool, "/line_detected", self.detected_callback, 10
-        )
-        self.sub_obstacle = self.create_subscription(
-            Bool, "/obstacle_detected", self.obstacle_callback, 10
-        )
-        self.sub_running = self.create_subscription(
-            Bool, "/mission_running", self.running_callback, 10
-        )
+        self.create_subscription(UInt8MultiArray, "/ir_array", self.array_callback, 10)
+        self.create_subscription(Bool, "/line_detected", self.detected_callback, 10)
+        self.create_subscription(Bool, "/obstacle_detected", self.obstacle_callback, 10)
+        self.create_subscription(Bool, "/mission_running", self.running_callback, 10)
 
         self.pub_cmd = self.create_publisher(Twist, "/cmd_vel", 10)
         self.timer = self.create_timer(0.02, self.control_loop)
@@ -85,14 +79,14 @@ class LineFollowerIrArray(Node):
         return sum(w * b for w, b in zip(weights, self.bits)) / float(active)
 
     def control_loop(self):
+        if not self.running:
+            self.stop_robot()
+            return
+
         if (
             bool(self.get_parameter("stop_on_obstacle").value)
             and self.obstacle_detected
         ):
-            self.stop_robot()
-            return
-
-        if not self.running or not self.line_detected:
             self.stop_robot()
             return
 
@@ -106,18 +100,24 @@ class LineFollowerIrArray(Node):
         kp = float(self.get_parameter("kp").value)
         kd = float(self.get_parameter("kd").value)
         linear_speed = float(self.get_parameter("linear_speed").value)
+        search_speed = float(self.get_parameter("search_speed").value)
         max_angular = float(self.get_parameter("max_angular").value)
 
         derivative = (error - self.prev_error) / dt
         angular = -(kp * error + kd * derivative)
         angular = max(-max_angular, min(max_angular, angular))
 
-        speed_factor = 1.0 - min(1.0, abs(error)) * 0.85
-        adaptive_speed = linear_speed * max(0.25, speed_factor)
-
         cmd = Twist()
-        cmd.linear.x = adaptive_speed
-        cmd.angular.z = angular
+
+        if self.line_detected:
+            speed_factor = 1.0 - min(1.0, abs(error)) * 0.85
+            adaptive_speed = linear_speed * max(0.25, speed_factor)
+            cmd.linear.x = adaptive_speed
+            cmd.angular.z = angular
+        else:
+            cmd.linear.x = search_speed
+            cmd.angular.z = angular
+
         self.pub_cmd.publish(cmd)
 
         self.prev_error = error
