@@ -66,11 +66,11 @@
         <model name="tape_a1">
             <static>true</static>
             <link name="link">
-                <pose>-2.5 2.5 0.005 0 0 -0.8</pose>
+                <pose>-2.5 2.5 0.005 0 0 -0.79</pose>
                 <visual name="visual">
                     <geometry>
                         <box>
-                            <size>0.015 1.41 0.01</size>
+                            <size>0.015 1.4143 0.01</size>
                         </box>
                     </geometry>
                     <material>
@@ -88,7 +88,7 @@
                 <visual name="visual">
                     <geometry>
                         <box>
-                            <size>4.05 0.015 0.01</size>
+                            <size>4.0 0.015 0.01</size>
                         </box>
                     </geometry>
                     <material>
@@ -102,11 +102,11 @@
         <model name="tape_b1">
             <static>true</static>
             <link name="link">
-                <pose>2.5 2.5 0.005 0 0 0.8</pose>
+                <pose>2.5 2.5 0.005 0 0 0.79</pose>
                 <visual name="visual">
                     <geometry>
                         <box>
-                            <size>0.015 1.41 0.01</size>
+                            <size>0.015 1.4143 0.01</size>
                         </box>
                     </geometry>
                     <material>

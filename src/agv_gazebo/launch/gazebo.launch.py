@@ -44,7 +44,7 @@ def generate_launch_description():
                             "-x",
                             "-3.0",
                             "-y",
-                            "-3.0",
+                            "1.0",
                             "-z",
                             "0.15",
                             "-Y",

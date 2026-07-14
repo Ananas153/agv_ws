@@ -18,7 +18,7 @@ class LineFollowerIrArray(Node):
         #kp = proportional gain
         #kd = derivative gain
         self.declare_parameter("kp", 1.7) #“How hard should I steer because I am off the line right now?”
-        self.declare_parameter("kd", 0.8) #“How hard should I react because the error is changing too fast?”
+        self.declare_parameter("kd", 0.6) #“How hard should I react because the error is changing too fast?”
         self.declare_parameter("max_angular", 2.5)
         self.declare_parameter("stop_on_obstacle", True)
 
